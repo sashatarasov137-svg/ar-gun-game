@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Only this site and the room service may be contacted. This also blocks the detector library's usage reports. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; img-src 'self' data:; media-src 'self' blob: mediastream:">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zap Squad</title>
+<meta name="description" content="Phone laser tag for two.">
+<meta name="theme-color" content="#1d1b26">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Zap Squad">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="home">
+<video id="camera" playsinline muted autoplay></video>
+
+<main class="screen" id="home">
+  <img class="logo" src="icons/icon.svg" alt="">
+  <h1>Zap Squad</h1>
+  <p class="lead">Phone laser tag for two.</p>
+  <p id="notice" role="alert" hidden></p>
+  <button class="big" id="create">Make a room</button>
+  <form id="join-form">
+    <input id="code" aria-label="Room code" placeholder="Code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go">
+    <button class="big alt">Join</button>
+  </form>
+  <button class="plain" id="practice">Practice alone</button>
+  <p class="small">Your camera video never leaves your phone. Play with people who said yes, and watch your step.</p>
+</main>
+
+<section class="screen" id="loading">
+  <div class="spinner"></div>
+  <p class="lead" id="loading-text" role="status"></p>
+  <button class="plain" data-leave>Cancel</button>
+</section>
+
+<section class="screen" id="lobby">
+  <p class="lead">Room code</p>
+  <p id="room-code"></p>
+  <p class="lead" id="lobby-text" role="status"></p>
+  <button class="big alt" id="share">Send link to friend</button>
+  <button class="big" id="start" disabled>Start</button>
+  <button class="plain" data-leave>Leave</button>
+</section>
+
+<section id="game">
+  <header>
+    <button class="plain" data-leave aria-label="Leave game">✕</button>
+    <div class="health"><span id="friend-name">Friend</span><div class="pips" id="friend-hp" role="img"></div></div>
+  </header>
+  <svg id="crosshair" viewBox="-50 -50 100 100" aria-hidden="true">
+    <circle r="26"/><path d="M0-42V-16M0 42V16M-42 0H-16M42 0H16"/><circle class="dot" r="3"/>
+  </svg>
+  <svg id="lasers" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M12 100 49.6 50 50.4 50 20 100ZM88 100 50.4 50 49.6 50 80 100Z"/>
+  </svg>
+  <div id="hurt" aria-hidden="true"></div>
+  <p id="message" role="status"></p>
+  <footer>
+    <div class="health"><span>You</span><div class="pips" id="my-hp" role="img"></div></div>
+    <div class="controls">
+      <button id="reload"><b id="ammo">10</b><span id="reload-text">Reload</span></button>
+      <button id="fire">FIRE</button>
+    </div>
+  </footer>
+  <div id="result" hidden>
+    <h2 id="result-text"></h2>
+    <button class="big" id="again">Play again</button>
+    <button class="plain" data-leave>Leave</button>
+  </div>
+</section>
+
+<script src="vendor/peerjs/peerjs.min.js" defer></script>
+<script src="src/main.js" type="module"></script>
+</body>
+</html>

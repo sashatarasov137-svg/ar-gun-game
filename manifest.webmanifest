@@ -1,0 +1,9 @@
+{
+  "name": "Zap Squad",
+  "short_name": "Zap Squad",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fff3dc",
+  "theme_color": "#1d1b26",
+  "icons": [{ "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }]
+}
