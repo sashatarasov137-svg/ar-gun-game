@@ -36,12 +36,12 @@ export function stopCamera(video) {
 }
 
 // Keeps looking for people until the returned function is called.
-export function watchForPeople(video, onBoxes) {
+export function watchForPeople(video, onBoxes, isPaused) {
   let running = true;
   let lastStamp = 0;
   const look = () => {
     if (!running) return;
-    if (!document.hidden && video.readyState >= 2 && video.videoWidth) {
+    if (!document.hidden && !isPaused() && video.readyState >= 2 && video.videoWidth) {
       const at = performance.now();
       lastStamp = Math.max(lastStamp + 1, at); // the detector needs rising times
       try {

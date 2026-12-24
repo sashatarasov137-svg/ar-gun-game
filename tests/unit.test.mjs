@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RULES, GUNS, createMatch, startCountdown, fire, reload, advance, view, throwFlashbang, blind, damageFor } from '../src/game.js';
 import { targetInCrosshair, personOnScreen, remember } from '../src/aim.js';
+import { DRONES, createSwarm, stepSwarm, droneInSights, hitDrone, stunDrones, alive } from '../src/drones.js';
+import { toQuaternion, aimOf } from '../src/motion.js';
 import { makeCode, cleanCode, LETTERS, CODE_LENGTH } from '../src/net.js';
 
 const HIT = { hit: true }, MISS = { hit: false };
@@ -148,4 +150,68 @@ test('room codes are easy to read and typed codes get tidied', () => {
   assert.equal(code.length, CODE_LENGTH);
   assert.ok([...code].every((c) => LETTERS.includes(c)));
   assert.equal(cleanCode(' ab-c 2d9 '), 'ABC2D');
+});
+
+const swarmAt = (wave) => {
+  const s = createSwarm({ random: () => 0.5 });
+  s.wave = wave - 1;
+  s.restMs = 0;
+  assert.deepEqual(stepSwarm(s, 1), [{ t: 'wave', wave }]);
+  return s;
+};
+
+test('drone waves grow, up to a limit, and the next comes after a rest', () => {
+  assert.equal(swarmAt(1).drones.length, 2);
+  assert.equal(swarmAt(3).drones.length, 4);
+  assert.equal(swarmAt(20).drones.length, DRONES.most);
+  const s = swarmAt(1);
+  s.drones.forEach((d) => hitDrone(s, d, 100));
+  assert.equal(s.kills, 2);
+  assert.deepEqual(stepSwarm(s, DRONES.restMs - 10), []);
+  assert.equal(s.drones.length, 0, 'fallen drones are cleared away');
+  assert.deepEqual(stepSwarm(s, 20), [{ t: 'wave', wave: 2 }]);
+});
+
+test('a drone warns first, then shoots, unless it is stunned or shot down', () => {
+  const s = swarmAt(1);
+  s.drones.pop();
+  const [d] = s.drones;
+  d.wait = 100;
+  assert.deepEqual(stepSwarm(s, 100), [{ t: 'charge', id: d.id }]);
+  assert.deepEqual(stepSwarm(s, DRONES.chargeMs - 1), []);
+  assert.deepEqual(stepSwarm(s, 1), [{ t: 'shot', id: d.id }]);
+  d.wait = 1;
+  stepSwarm(s, 1);
+  stunDrones(s.drones);
+  assert.deepEqual(stepSwarm(s, DRONES.chargeMs), []);
+  d.stun = 0; d.wait = 1;
+  stepSwarm(s, 1);
+  assert.equal(hitDrone(s, d, 20), false);
+  assert.equal(hitDrone(s, d, 20), true);
+  assert.equal(alive(d), false);
+  assert.deepEqual(stepSwarm(s, 800), []);
+});
+
+test('you hit a drone only when aiming at it, nearest first', () => {
+  const s = createSwarm();
+  const drone = (id, az, el, dist) => ({ id, az, el, dist, hp: 40 });
+  s.drones = [drone(1, 30, 10, 6), drone(2, 31, 10, 3), drone(3, 180, 0, 4)];
+  assert.equal(droneInSights(s, { az: 30, el: 10 }).id, 2);
+  assert.equal(droneInSights(s, { az: 0, el: 0 }), null);
+  assert.equal(droneInSights(s, { az: -179, el: 0 }).id, 3, 'works behind you');
+  assert.equal(droneInSights(s, { az: 171, el: 0 }), null);
+  assert.equal(droneInSights(s, { az: 172, el: 0 }, 1.7).id, 3, 'the shotgun spreads');
+});
+
+test('turning the phone moves the aim the right way, held sideways either way', () => {
+  for (const [gamma, angle] of [[-90, 90], [90, -90]]) {
+    const at = (alpha, tilt = 0) => aimOf(toQuaternion(alpha, 0, gamma + tilt, angle));
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} should be ${b}`);
+    near(at(0).el, 0);
+    near((((at(0).az - at(30).az) % 360) + 360) % 360, 30); // alpha grows as you turn left
+    assert.ok(Math.abs(at(0, 10).el) > 9.9, 'tilting looks up or down');
+    // The picture must be level: the camera's "up" points at the ceiling.
+    const q = toQuaternion(0, 0, gamma, angle);
+    near(1 - 2 * (q.x * q.x + q.z * q.z), 1);
+  }
 });

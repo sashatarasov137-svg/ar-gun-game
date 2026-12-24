@@ -11,7 +11,7 @@ const server = serve(PORT);
 const outside = [];
 const browsers = [];
 
-async function phone(video, { camera = true } = {}) {
+async function phone(video, { camera = true, before } = {}) {
   const browser = await chromium.launch({ args: [
     '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`,
     '--use-fake-ui-for-media-stream',
@@ -23,6 +23,7 @@ async function phone(video, { camera = true } = {}) {
   page.on('console', (m) => { if (m.type() === 'error') console.error('page:', m.text().slice(0, 300)); });
   page.on('pageerror', (e) => { console.error('PAGE ERROR', e); process.exitCode = 1; });
   await page.addInitScript((port) => { window.ZAP_PEER_OPTIONS = { host: 'localhost', port, path: '/peer', config: { iceServers: [] } }; }, PORT);
+  await before?.(page);
   if (!camera) await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
   await page.goto(`http://localhost:${PORT}/`);
   return page;
@@ -188,6 +189,7 @@ async function aloneTest() {
   await a.click('#practice');
   await screen(a, 'lobby');
   await snap(a, 'practice-lobby');
+  await a.click('[data-target=person]');
   await pick(a, 'sniper');
   await a.click('#start');
   await go(a);
@@ -224,6 +226,63 @@ async function aloneTest() {
   step('upright phone is asked to turn, sideways plays');
 }
 
+async function droneTest() {
+  // Drones hit much harder here, so the test doesn't have to wait to lose.
+  const a = await phone(empty, { before: async (page) => {
+    await page.addInitScript(() => { DeviceOrientationEvent.requestPermission = async () => 'denied'; });
+    await page.route('**/src/drones.js', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: (await res.text()).replace('damage: 8', 'damage: 45') });
+    });
+  } });
+  await a.click('#practice');
+  await screen(a, 'lobby');
+  await pick(a, 'sniper');
+  await a.click('#start');
+  await go(a);
+  await says(a, 'Wave 1');
+  await a.waitForSelector('.locked #crosshair', { timeout: 15000 });
+  await snap(a, 'drones');
+  // Sniper: 35 unscoped and drones have 40, so use the scope and shoot when one flies past.
+  await a.click('#aim');
+  await a.waitForFunction(() => {
+    if (document.querySelector('.locked')) document.getElementById('game').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 }));
+    dispatchEvent(new PointerEvent('pointerup', { pointerId: 9 }));
+    return /[1-9]\d* down/.test(document.getElementById('score').textContent);
+  }, null, { timeout: 20000 });
+  step('drones fly past the crosshair and can be shot down');
+
+  // Pretends to point the phone somewhere.
+  const face = (alpha) => a.evaluate((v) => {
+    for (let i = 0; i < 3; i++) dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: v, beta: 0, gamma: -90 }));
+  }, alpha);
+  await a.waitForSelector('#result:not([hidden])', { timeout: 25000 });
+  assert.match(await text(a, '#result-note'), /Wave \d+\. [1-9]\d* drones? down\. New best!/);
+  await snap(a, 'drones-over');
+  step('drones shoot back and the score is shown');
+
+  // So far motion was refused. Now allow it, like tapping Allow on an iPhone.
+  await a.evaluate(() => { DeviceOrientationEvent.requestPermission = async () => 'granted'; });
+  await a.waitForTimeout(1000);
+  await a.click('#result [data-leave]');
+  await a.click('#practice');
+  await screen(a, 'lobby');
+  await a.click('#start');
+  await a.waitForFunction(() => document.body.dataset.screen === 'game');
+  await face(0);
+  await go(a);
+  await says(a, 'Wave 1');
+  assert.match(await text(a, '#score'), /Wave 1 · 0 down/);
+  await face(180);
+  await a.waitForSelector('#pointer.left, #pointer.right', { timeout: 3000, state: 'attached' });
+  assert.equal(await a.locator('.locked #crosshair').count(), 0);
+  await snap(a, 'drones-behind');
+  await face(0);
+  await a.click('#throw');
+  await a.waitForFunction(() => /stunned|No drones/.test(document.getElementById('message').textContent), null, { timeout: 5000 });
+  step('turning leaves drones behind with an arrow, and the throwable works');
+}
+
 async function noCameraTest() {
   const d = await phone(empty, { camera: false });
   await d.click('#practice');
@@ -233,7 +292,7 @@ async function noCameraTest() {
 }
 
 try {
-  await Promise.all([matchTest(), flashTest(), aloneTest(), noCameraTest()]);
+  await Promise.all([matchTest(), flashTest(), aloneTest(), droneTest(), noCameraTest()]);
   assert.deepEqual(outside, []);
   step('nothing was sent to any other site');
   console.log('ALL PASSED');

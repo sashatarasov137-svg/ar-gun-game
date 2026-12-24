@@ -47,6 +47,10 @@
     <p id="room-code"></p>
   </div>
   <p class="lead" id="lobby-text" role="status"></p>
+  <div id="targets" role="group" aria-label="What to shoot at">
+    <button type="button" data-target="drones" aria-pressed="true">Drones</button>
+    <button type="button" data-target="person" aria-pressed="false">A person</button>
+  </div>
   <fieldset class="guns"><legend>Pick your gun</legend></fieldset>
   <div class="row">
     <button class="big alt" id="share">Send link to friend</button>
@@ -57,6 +61,7 @@
 </section>
 
 <section id="game">
+  <canvas id="drones" aria-hidden="true"></canvas>
   <canvas id="gun" aria-hidden="true"></canvas>
   <svg id="scope" viewBox="-50 -50 100 100" aria-hidden="true">
     <path d="M-300-300H300V300H-300ZM0-46A46 46 0 1 0 0 46 46 46 0 1 0 0-46Z" fill-rule="evenodd"/>
@@ -71,12 +76,14 @@
     <rect x="6" y="14" width="28" height="62" rx="4" fill="#3b3f45"/><rect x="6" y="14" width="9" height="62" rx="4" fill="#565b63"/>
     <rect x="6" y="26" width="28" height="6" fill="#c9ccd0"/><g fill="#17181b"><circle cx="14" cy="44" r="3"/><circle cx="26" cy="44" r="3"/><circle cx="14" cy="56" r="3"/><circle cx="26" cy="56" r="3"/></g>
   </svg>
+  <svg id="pointer" viewBox="0 0 40 40" aria-hidden="true"><path d="M26 6 12 20 26 34"/></svg>
   <div id="hurt" aria-hidden="true"></div>
   <div id="white" aria-hidden="true"></div>
   <header>
     <button data-leave aria-label="Leave game">✕</button>
     <div class="health"><span>You</span><div class="bar" id="my-hp" role="meter" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
-    <div class="health"><span id="friend-name">Friend</span><div class="bar" id="friend-hp" role="meter" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
+    <p id="score"></p>
+    <div class="health" id="friend"><span id="friend-name">Friend</span><div class="bar" id="friend-hp" role="meter" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
   </header>
   <p id="message" role="status"></p>
   <div class="controls left">
@@ -94,6 +101,7 @@
   </div>
   <div id="result" hidden>
     <h2 id="result-text"></h2>
+    <p class="lead" id="result-note"></p>
     <fieldset class="guns"><legend>Pick your gun</legend></fieldset>
     <button class="big" id="again">Play again</button>
     <button class="plain" data-leave>Leave</button>

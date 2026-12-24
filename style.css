@@ -46,6 +46,9 @@ h1 { font-size: 46px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
 .spinner { width: 52px; height: 52px; border: 5px solid var(--line); border-top-color: var(--hot); border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 
+#targets { display: flex; gap: 4px; padding: 4px; background: var(--panel); border-radius: 12px; }
+#targets button { min-height: 44px; padding: 0 20px; background: none; border: 0; }
+#targets button[aria-pressed="true"] { background: var(--text); color: #111; }
 .guns { width: 100%; max-width: 400px; border: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .guns legend { padding: 0 0 8px; width: 100%; text-align: center; }
 .guns button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 8px 10px; background: var(--panel); border: 2px solid transparent; }
@@ -55,7 +58,7 @@ h1 { font-size: 46px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
 
 [data-screen="game"] #game { display: block; }
 #game > svg, #game > canvas, #hurt, #white { position: absolute; pointer-events: none; }
-#gun { inset: 0; width: 100%; height: 100%; }
+#gun, #drones { inset: 0; width: 100%; height: 100%; }
 .scoped #gun, .scoped #crosshair { visibility: hidden; }
 
 /* Everything over the camera is see-through: just an outline and shadowed words. */
@@ -69,6 +72,11 @@ h1 { font-size: 46px; line-height: 1; font-weight: 800; letter-spacing: -.02em; 
 #game header { top: var(--top); left: var(--left); right: var(--right); display: flex; gap: 22px; pointer-events: none; }
 #game header button { pointer-events: auto; }
 .health { flex: 1; display: flex; align-items: center; gap: 10px; }
+#score { flex: 1; text-align: right; align-self: center; font-size: 19px; }
+#pointer { top: 50%; width: 54px; height: 54px; margin-top: -27px; left: var(--left); visibility: hidden; filter: drop-shadow(0 0 2px #000); }
+#pointer path { fill: none; stroke: #ff3b24; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+#pointer.left, #pointer.right { visibility: visible; }
+#pointer.right { left: auto; right: var(--right); transform: scaleX(-1); }
 .bar { flex: 1; height: 8px; border-radius: 3px; background: rgb(255 255 255 / .3); overflow: hidden; box-shadow: 0 0 3px rgb(0 0 0 / .6); }
 .bar i { display: block; height: 100%; width: 100%; background: var(--good); transition: width .15s; }
 .bar.low i { background: var(--hot); }

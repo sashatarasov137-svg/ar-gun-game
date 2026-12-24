@@ -10,11 +10,12 @@ Phone tag battles for two, played in iPhone Safari (iOS 16.4 or newer).
 
 **Flashbang (two per match):** get your friend on your screen and tap **Throwable**. It goes off 1.5 seconds later. If they can see you on their screen at that moment, they are blinded for 3 seconds and can't shoot. If they turn away, they're safe.
 
-On your own? Tap **Practice alone** and aim at anyone who says yes.
+On your own? Tap **Practice alone** and fight waves of drones. Turn around to find them, and shoot one before its red light finishes growing or it shoots you. **Throwable** stuns every drone on your screen. You can also practice on a person who says yes.
 
 ## Good to know
 
 - Play in a private space, away from stairs and streets. The flashbang shows one big white flash.
+- Drones stay in place around you using the phone's motion sensors. If you don't allow motion, they fly past your crosshair instead.
 - Camera video stays on your phone.
 - The game can tell it sees *a person*, not *which* person.
 - Both phones need internet, and the game needs an `https://` address or the camera won't work.

@@ -1,8 +1,11 @@
 import {
-  RULES, GUNS, isGun, other, createMatch, startCountdown, fire, reload, throwFlashbang, blind, advance, view,
+  RULES, GUNS, isGun, other, createMatch, startCountdown, fire, reload, throwFlashbang, blind, hurt, heal, damageFor, advance, view,
 } from './game.js';
 import { targetInCrosshair, personOnScreen, remember } from './aim.js';
 import { createGunView, gunPictures } from './guns3d.js';
+import { DRONES, alive, createSwarm, stepSwarm, droneInSights, hitDrone, sizeAt, stunDrones } from './drones.js';
+import { createDroneView } from './drones3d.js';
+import { askForMotion, hasMotion, centerMotion, phoneRotation, aimOf } from './motion.js';
 import { hostRoom, joinRoom, cleanCode, CODE_LENGTH } from './net.js';
 import { loadDetector, startCamera, stopCamera, cameraIsLive, watchForPeople } from './detector.js';
 import { unlockSound, sounds } from './sound.js';
@@ -34,6 +37,8 @@ let scoped = false;
 let myGun = 'pistol';
 try { if (isGun(localStorage.gun)) myGun = localStorage.gun; } catch { /* private mode */ }
 let gunView = null;
+let droneView = null;
+let practiceTarget = 'drones';
 
 const show = (screen) => { document.body.dataset.screen = screen; };
 const flash = (el, frames, ms) => el.animate(frames, { duration: ms, easing: 'ease-out' });
@@ -43,7 +48,7 @@ const flash = (el, frames, ms) => el.animate(frames, { duration: ms, easing: 'ea
 async function begin(role, { practice = false, code = '' } = {}) {
   if (session) return;
   unlockSound();
-  const me = { role, practice, match: createMatch(), state: null, room: null, stops: [], friendGun: 'pistol', waitingFor: null };
+  const me = { role, practice, match: createMatch(), state: null, room: null, stops: [], friendGun: 'pistol', waitingFor: null, swarm: null };
   session = me;
   $('notice').hidden = true;
   $('loading-text').textContent = 'Getting your camera ready. The first time can take a minute.';
@@ -53,7 +58,7 @@ async function begin(role, { practice = false, code = '' } = {}) {
     if (session !== me) return dropCamera();
     await loadDetector();
     if (session !== me) return;
-    me.stops.push(watchForPeople($('camera'), (found) => { boxes = remember(boxes, found, performance.now()); }));
+    me.stops.push(watchForPeople($('camera'), (found) => { boxes = remember(boxes, found, performance.now()); }, () => Boolean(me.swarm)));
     keepAwake();
 
     if (role === 'host') {
@@ -99,11 +104,12 @@ function openLobby(code) {
   const host = role === 'host';
   releaseTrigger();
   $('room').hidden = practice;
+  $('targets').hidden = !practice;
   $('room-code').textContent = code;
   $('share').hidden = !host || practice;
   $('start').hidden = !host;
   $('start').disabled = !practice;
-  $('lobby-text').textContent = practice ? 'Practice: aim at a person who said yes.'
+  $('lobby-text').textContent = practice ? practiceTip()
     : host ? 'Waiting for your friend…' : "You're in! Waiting for your friend to start.";
   if (!host) session.room.send({ t: 'gun', gun: myGun });
   show('lobby');
@@ -137,10 +143,15 @@ function hostHears(msg) {
 }
 
 function startMatch() {
+  if (session.practice && session.match.phase !== 'countdown' && session.match.phase !== 'playing') {
+    session.swarm = practiceTarget === 'drones' ? createSwarm() : null;
+    if (session.swarm) flyDrones(session);
+  }
   if (startCountdown(session.match, performance.now(), { host: myGun, guest: session.friendGun })) push();
 }
 
 function hostFire(who, shot) {
+  if (session.swarm) return fireAtDrones(shot);
   const result = fire(session.match, who, shot, performance.now());
   if (result !== 'ignored') push(result === 'hit' ? who : null);
 }
@@ -154,6 +165,7 @@ function hostThrow(who, onTarget) {
 }
 
 function popFlashbang({ by, onTarget }) {
+  if (session.swarm) return flashDrones();
   // Practising alone, it can blind you, so you can try looking away.
   const victim = session.practice ? by : other(by);
   session.waitingFor = onTarget ? victim : null;
@@ -202,6 +214,7 @@ function hear(msg) {
   const { role, practice } = session;
   if (msg.t === 'thrown') {
     sounds.thrown();
+    if (session.swarm) return flyCan(false, null);
     if (msg.by === role) flyCan(false, practice ? null : personSeen());
     if (msg.by !== role || practice) {
       const thrower = personSeen();
@@ -232,6 +245,94 @@ function flyCan(incoming, person) {
     duration: incoming ? RULES.fuseMs : 700, easing: incoming ? 'ease-in' : 'ease-out',
   });
 }
+
+/* ---------- drone practice ---------- */
+
+const aimNow = () => aimOf(phoneRotation());
+const sideways = matchMedia('(orientation: landscape)');
+
+function flyDrones(me) {
+  const swarm = me.swarm;
+  let last = performance.now();
+  let started = false;
+  const frame = (now) => {
+    if (session !== me || me.swarm !== swarm || me.match.phase === 'over') return;
+    const ms = sideways.matches ? Math.min(100, now - last) : 0; // paused while upright
+    last = now;
+    if (me.match.phase === 'playing') {
+      if (!started) {
+        started = true;
+        swarm.still = !hasMotion();
+        centerMotion();
+      }
+      for (const event of stepSwarm(swarm, ms)) droneEvent(me, swarm, event);
+    }
+    droneView.draw(swarm.drones, phoneRotation(), scoped ? ZOOM : 1, ms);
+    pointToDrone(swarm);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+function droneEvent({ match }, swarm, event) {
+  if (event.t === 'wave') {
+    if (event.wave > 1) heal(match, 'host', DRONES.healPerWave);
+    push();
+    drawScore();
+    say(`Wave ${event.wave}`, 1400);
+  } else if (event.t === 'charge') sounds.droneCharge();
+  else if (match.phase === 'playing') {
+    droneView.shotFrom(swarm.drones.find((d) => d.id === event.id));
+    sounds.droneShot();
+    hurt(match, 'host', DRONES.damage);
+    push('guest');
+  }
+}
+
+function fireAtDrones(shot) {
+  const { match, swarm } = session;
+  if (fire(match, 'host', { hit: false }, performance.now()) === 'ignored') return;
+  push();
+  const { gun } = match.players.host;
+  const drone = droneInSights(swarm, aimNow(), gun === 'shotgun' ? 1.7 : 1);
+  if (!drone) return;
+  markHit();
+  if (hitDrone(swarm, drone, damageFor(gun, { size: sizeAt(drone.dist), scoped: shot.scoped }))) {
+    sounds.droneDown();
+    drawScore();
+  }
+}
+
+function flashDrones() {
+  sounds.bang();
+  const seen = session.swarm.drones.filter((d) => alive(d) && droneView.spot(d));
+  stunDrones(seen);
+  say(seen.length ? `${seen.length} stunned!` : 'No drones on screen', 1300);
+}
+
+// If no drone is in view, an arrow shows the shortest way to turn.
+function pointToDrone(swarm) {
+  const up = swarm.drones.filter(alive);
+  const turn = (d) => ((d.az - aimNow().az + 540) % 360) - 180;
+  const next = up.some((d) => droneView.spot(d)) ? null : up.sort((a, b) => Math.abs(turn(a)) - Math.abs(turn(b)))[0];
+  $('pointer').setAttribute('class', !next ? '' : turn(next) < 0 ? 'left' : 'right');
+}
+
+function drawScore() {
+  $('score').textContent = `Wave ${Math.max(1, session.swarm.wave)} · ${session.swarm.kills} down`;
+}
+
+function bestScore(kills) {
+  let best = 0;
+  try {
+    best = Number(localStorage.bestDrones) || 0;
+    if (kills > best) localStorage.bestDrones = kills;
+  } catch { /* private mode */ }
+  return kills > best ? 'New best!' : `Your best is ${best}.`;
+}
+
+const practiceTip = () => (practiceTarget === 'drones'
+  ? 'Practice: shoot the drones before their red light fires.' : 'Practice: aim at a person who said yes.');
 
 /* ---------- playing ---------- */
 
@@ -274,7 +375,7 @@ function pressReload() {
 
 function pressThrow() {
   if (session?.state?.phase !== 'playing') return;
-  const onTarget = Boolean(personSeen());
+  const onTarget = Boolean(session.swarm) || Boolean(personSeen());
   send({ t: 'throw', onTarget }, () => hostThrow('host', onTarget));
 }
 
@@ -294,6 +395,9 @@ function update(state, shooter) {
   const theirs = state.players[role === 'host' ? 'guest' : 'host'];
 
   show('game');
+  $('friend').hidden = Boolean(session.swarm);
+  $('score').hidden = $('drones').hidden = !session.swarm;
+  if (session.swarm) { if (before?.phase !== state.phase) drawScore(); } else $('pointer').setAttribute('class', '');
   $('friend-name').textContent = practice ? 'Target' : 'Friend';
   drawHealth($('friend-hp'), theirs.hp);
   drawHealth($('my-hp'), mine.hp);
@@ -325,8 +429,7 @@ function update(state, shooter) {
   if (mine.reloading && !wasReloading) { sounds.reload(gun.reloadMs); gunView.reload(gun.reloadMs); }
 
   if (shooter === role) {
-    sounds.hit();
-    flash($('hitmark'), [{ opacity: 1 }, { opacity: 0 }], 260);
+    markHit();
   } else if (shooter) {
     sounds.hurt();
     if (performance.now() - lastHurt > FLASH_GAP_MS) {
@@ -344,8 +447,19 @@ function update(state, shooter) {
     setTimeout(() => { $('result').inert = false; }, 900);
     const won = state.winner === role;
     $('result-text').textContent = won ? 'You win!' : "You're out!";
+    $('result-note').hidden = !session.swarm;
+    if (session.swarm) {
+      const { wave, kills } = session.swarm;
+      $('result-note').textContent = `Wave ${wave}. ${kills} ${kills === 1 ? 'drone' : 'drones'} down. ${bestScore(kills)}`;
+      $('pointer').setAttribute('class', '');
+    }
     (won ? sounds.win : sounds.lose)();
   }
+}
+
+function markHit() {
+  sounds.hit();
+  flash($('hitmark'), [{ opacity: 1 }, { opacity: 0 }], 260);
 }
 
 let sayTimer = 0;
@@ -362,7 +476,9 @@ function drawHealth(el, hp) {
 }
 
 setInterval(() => {
-  if (session?.state) $('game').classList.toggle('locked', Boolean(targetInCrosshair(boxes, performance.now())));
+  if (!session?.state) return;
+  const target = session.swarm ? droneInSights(session.swarm, aimNow()) : targetInCrosshair(boxes, performance.now());
+  $('game').classList.toggle('locked', Boolean(target));
 }, 60);
 
 /* ---------- picking a gun ---------- */
@@ -390,6 +506,7 @@ function setUpGuns() {
     }
   }
   gunView = createGunView($('gun'));
+  droneView = createDroneView($('drones'));
   pickGun(myGun);
 }
 
@@ -429,7 +546,17 @@ $('join-form').addEventListener('submit', (e) => {
   $('code').blur();
   begin('guest', { code });
 });
-$('start').addEventListener('click', () => { unlockSound(); startMatch(); });
+$('start').addEventListener('click', async () => {
+  unlockSound();
+  const me = session;
+  if (me.practice && practiceTarget === 'drones') await askForMotion();
+  if (session === me) startMatch();
+});
+document.querySelectorAll('#targets button').forEach((b) => b.addEventListener('click', () => {
+  practiceTarget = b.dataset.target;
+  document.querySelectorAll('#targets button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  $('lobby-text').textContent = practiceTip();
+}));
 $('share').addEventListener('click', async () => {
   const url = new URL(`?room=${session.room.code}`, location.href).href;
   try {

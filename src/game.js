@@ -49,13 +49,23 @@ export function fire(match, who, shot, now) {
   me.ammo -= 1;
   me.lastShot = now;
   if (!shot.hit) return 'miss';
-  const target = match.players[other(who)];
-  target.hp = Math.max(0, target.hp - damageFor(me.gun, shot));
+  hurt(match, other(who), damageFor(me.gun, shot));
+  return 'hit';
+}
+
+export function hurt(match, who, damage) {
+  if (match.phase !== 'playing') return;
+  const target = match.players[who];
+  target.hp = Math.max(0, target.hp - damage);
   if (target.hp === 0) {
     match.phase = 'over';
-    match.winner = who;
+    match.winner = other(who);
   }
-  return 'hit';
+}
+
+export function heal(match, who, amount) {
+  const p = match.players[who];
+  p.hp = Math.min(RULES.hp, p.hp + amount);
 }
 
 export function reload(match, who, now) {
