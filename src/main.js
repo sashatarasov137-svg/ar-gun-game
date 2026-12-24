@@ -28,7 +28,8 @@ let boxes = [];
 let lastShot = 0;
 let lastHurt = 0;
 let lastMuzzle = 0;
-let holding = null; // timer while FIRE is held down
+let holding = null; // timer while a finger stays down
+let finger = null; // the touch doing the shooting
 let scoped = false;
 let myGun = 'pistol';
 try { if (isGun(localStorage.gun)) myGun = localStorage.gun; } catch { /* private mode */ }
@@ -244,7 +245,7 @@ function pressTrigger() {
 
 function releaseTrigger() {
   clearInterval(holding);
-  holding = null;
+  holding = finger = null;
 }
 
 function pullTrigger(first = false) {
@@ -309,7 +310,6 @@ function update(state, shooter) {
   $('reload').textContent = mine.reloading ? 'Loading…' : 'Reload';
   $('flash-count').textContent = mine.flashbangs;
   $('throw').classList.toggle('off', !live || mine.flashbangs === 0);
-  $('fire').classList.toggle('off', !live || mine.reloading || mine.ammo === 0);
   $('game').classList.toggle('blind', mine.blind);
   if (mine.blind && !before?.players[role].blind) sounds.ringing();
 
@@ -339,6 +339,9 @@ function update(state, shooter) {
   $('result').hidden = !over;
   if (over && before?.phase !== 'over') {
     releaseTrigger();
+    // You were just tapping to shoot, so don't let a stray tap press these buttons.
+    $('result').inert = true;
+    setTimeout(() => { $('result').inert = false; }, 900);
     const won = state.winner === role;
     $('result-text').textContent = won ? 'You win!' : "You're out!";
     (won ? sounds.win : sounds.lose)();
@@ -434,10 +437,18 @@ $('share').addEventListener('click', async () => {
     else { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copied!'; }
   } catch { /* they closed the share sheet */ }
 });
-$('fire').addEventListener('pointerdown', () => { unlockSound(); pressTrigger(); });
-for (const end of ['pointerup', 'pointercancel', 'blur']) addEventListener(end, releaseTrigger);
-$('fire').addEventListener('click', (e) => { if (e.detail === 0) pullTrigger(true); }); // keyboard
-$('fire').addEventListener('contextmenu', (e) => e.preventDefault());
+// The whole screen is the trigger, apart from the buttons.
+$('game').addEventListener('pointerdown', (e) => {
+  if (e.target.closest('button, #result, #turn')) return;
+  unlockSound();
+  if (finger !== null) return;
+  pressTrigger();
+  finger = e.pointerId;
+});
+for (const end of ['pointerup', 'pointercancel']) addEventListener(end, (e) => { if (e.pointerId === finger) releaseTrigger(); });
+addEventListener('blur', releaseTrigger);
+matchMedia('(orientation: portrait)').addEventListener('change', releaseTrigger);
+$('game').addEventListener('contextmenu', (e) => e.preventDefault());
 $('throw').addEventListener('click', pressThrow);
 $('aim').addEventListener('click', () => { if (session?.state?.phase === 'playing' && !session.state.players[session.role].reloading) setScope(!scoped); });
 $('reload').addEventListener('click', pressReload);

@@ -62,7 +62,7 @@ const MODELS = {
 
 // Where each gun sits in view: right, up, and away from you.
 const HOLD = {
-  pistol: [0.24, -0.16, -1.15], rifle: [0.27, -0.2, -1.15], shotgun: [0.27, -0.17, -1.1], sniper: [0.27, -0.28, -1.25],
+  pistol: [0.42, -0.4, -1.2], rifle: [0.42, -0.42, -1.1], shotgun: [0.42, -0.4, -1.05], sniper: [0.42, -0.5, -1.2],
 };
 
 function build(id) {

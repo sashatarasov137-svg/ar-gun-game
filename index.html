@@ -24,11 +24,13 @@
   <h1>Zap Squad</h1>
   <p class="lead">Your phone is the gun. Your room is the map.</p>
   <p id="notice" role="alert" hidden></p>
+  <div class="row">
   <button class="big" id="create">Make a room</button>
   <form id="join-form">
     <input id="code" aria-label="Room code" placeholder="Code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go">
     <button class="big alt">Join</button>
   </form>
+  </div>
   <button class="plain" id="practice">Practice alone</button>
   <p class="small">Your camera video never leaves your phone. Play in a private space, only with people who said yes. Stay on your feet and away from stairs. One big white flash can appear on screen.</p>
 </main>
@@ -46,16 +48,19 @@
   </div>
   <p class="lead" id="lobby-text" role="status"></p>
   <fieldset class="guns"><legend>Pick your gun</legend></fieldset>
-  <button class="big alt" id="share">Send link to friend</button>
-  <button class="big" id="start" disabled>Start</button>
+  <div class="row">
+    <button class="big alt" id="share">Send link to friend</button>
+    <button class="big" id="start" disabled>Start</button>
+  </div>
+  <p class="small">You play with your phone sideways. Tap anywhere on the screen to shoot.</p>
   <button class="plain" data-leave>Leave</button>
 </section>
 
 <section id="game">
   <canvas id="gun" aria-hidden="true"></canvas>
-  <svg id="scope" viewBox="-50 -50 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <path d="M-300-300H300V300H-300ZM0-24A24 24 0 1 0 0 24 24 24 0 1 0 0-24Z" fill-rule="evenodd"/>
-    <circle r="24"/><path class="line" d="M0-24V24M-24 0H24"/>
+  <svg id="scope" viewBox="-50 -50 100 100" aria-hidden="true">
+    <path d="M-300-300H300V300H-300ZM0-46A46 46 0 1 0 0 46 46 46 0 1 0 0-46Z" fill-rule="evenodd"/>
+    <circle r="46"/><path class="line" d="M0-46V46M-46 0H46"/>
   </svg>
   <svg id="crosshair" viewBox="-50 -50 100 100" aria-hidden="true">
     <path d="M0-34V-14M0 34V14M-34 0H-14M34 0H14"/><circle r="2.5"/>
@@ -69,22 +74,24 @@
   <div id="hurt" aria-hidden="true"></div>
   <div id="white" aria-hidden="true"></div>
   <header>
-    <button class="plain" data-leave aria-label="Leave game">✕</button>
+    <button data-leave aria-label="Leave game">✕</button>
+    <div class="health"><span>You</span><div class="bar" id="my-hp" role="meter" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
     <div class="health"><span id="friend-name">Friend</span><div class="bar" id="friend-hp" role="meter" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
   </header>
   <p id="message" role="status"></p>
-  <footer>
-    <div class="status">
-      <div class="health"><span>You</span><div class="bar" id="my-hp" role="meter" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
-      <p id="ammo-line"><b id="ammo"></b> / <span id="ammo-max"></span></p>
-    </div>
-    <div class="controls">
-      <button id="throw">Flashbang<b id="flash-count">2</b></button>
-      <button id="reload">Reload</button>
-      <button id="aim" aria-pressed="false">Scope</button>
-      <button id="fire">FIRE</button>
-    </div>
-  </footer>
+  <div class="controls left">
+    <button id="aim" aria-pressed="false">Scope</button>
+    <button id="throw">Throwable <b id="flash-count">2</b></button>
+  </div>
+  <div class="controls right">
+    <p id="ammo-line"><b id="ammo"></b> / <span id="ammo-max"></span></p>
+    <button id="reload">Reload</button>
+  </div>
+  <div id="turn">
+    <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="8" y="30" width="84" height="44" rx="8"/><path d="M82 46v12"/></svg>
+    <p class="lead">Turn your phone sideways</p>
+    <p class="small">Not turning? Swipe down from the top right corner of your iPhone and switch off the rotation lock.</p>
+  </div>
   <div id="result" hidden>
     <h2 id="result-text"></h2>
     <fieldset class="guns"><legend>Pick your gun</legend></fieldset>

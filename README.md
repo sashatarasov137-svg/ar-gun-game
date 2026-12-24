@@ -5,10 +5,10 @@ Phone tag battles for two, played in iPhone Safari (iOS 16.4 or newer).
 1. Open the game's web address on both phones.
 2. One player taps **Make a room**. The other types the code and taps **Join**.
 3. Both pick a gun: pistol, rifle, shotgun or sniper.
-4. Aim at your friend. When the crosshair turns red, tap **FIRE** (hold it for the rifle).
+4. Aim at your friend. Hold your phone sideways. When the crosshair turns red, tap anywhere on the screen to shoot (hold for the rifle).
 5. Run their health down from 100 to win.
 
-**Flashbang (two per match):** get your friend on your screen and throw it. It goes off 1.5 seconds later. If they can see you on their screen at that moment, they are blinded for 3 seconds and can't shoot. If they turn away, they're safe.
+**Flashbang (two per match):** get your friend on your screen and tap **Throwable**. It goes off 1.5 seconds later. If they can see you on their screen at that moment, they are blinded for 3 seconds and can't shoot. If they turn away, they're safe.
 
 On your own? Tap **Practice alone** and aim at anyone who says yes.
 

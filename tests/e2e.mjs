@@ -18,7 +18,7 @@ async function phone(video, { camera = true } = {}) {
     '--disable-features=WebRtcHideLocalIpsWithMdns',
   ] });
   browsers.push(browser);
-  const page = await browser.newPage({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   page.on('request', (r) => { if (!r.url().includes(`localhost:${PORT}`) && /^(http|ws)/.test(r.url())) outside.push(r.url()); });
   page.on('console', (m) => { if (m.type() === 'error') console.error('page:', m.text().slice(0, 300)); });
   page.on('pageerror', (e) => { console.error('PAGE ERROR', e); process.exitCode = 1; });
@@ -33,6 +33,7 @@ const hp = async (p, id) => Number(await p.getAttribute(id, 'aria-valuenow'));
 const hpIs = (p, id, n) => p.waitForFunction(([i, v]) => document.querySelector(i).ariaValueNow === String(v), [id, n], { timeout: 5000 });
 const ammoIs = (p, n) => p.waitForFunction((v) => document.getElementById('ammo').textContent === String(v), n, { timeout: 5000 });
 const says = (p, t) => p.waitForFunction((v) => document.getElementById('message').textContent.includes(v), t, { timeout: 5000 });
+const shoot = (p) => p.touchscreen.tap(300, 150); // anywhere that isn't a button
 const pick = (p, gun) => p.click(`#lobby [data-gun=${gun}]`);
 const go = (p) => p.waitForFunction(() => document.getElementById('message').textContent === 'GO!', null, { timeout: 20000 });
 const snap = (p, name) => shots && p.screenshot({ path: `${shots}/${name}.png` });
@@ -73,20 +74,21 @@ async function matchTest() {
   assert.equal(await b.locator('.locked #crosshair').count(), 0);
   step('person spotted only where there is one');
 
-  await b.tap('#fire');
+  await shoot(b);
   await ammoIs(b, 11);
   assert.equal(await hp(a, '#my-hp'), 100);
   step('guest misses empty room, uses ammo');
 
-  for (let i = 0; i < 11; i++) { await b.waitForTimeout(320); await b.tap('#fire'); }
+  for (let i = 0; i < 11; i++) { await b.waitForTimeout(320); await shoot(b); }
   await ammoIs(b, 0);
-  await b.tap('#fire');
+  await shoot(b);
   await b.click('#reload');
   await ammoIs(b, 12);
   step('empty, then reloaded');
 
   await a.click('#throw');
   await says(b, 'Look away');
+  assert.equal(await text(a, '#ammo'), '12', 'pressing a button must not shoot');
   await says(a, 'They looked away');
   assert.equal(await b.locator('#game.blind').count(), 0);
   step('flashbang does nothing to someone not looking');
@@ -98,11 +100,12 @@ async function matchTest() {
 
   for (let i = 1; i <= 5; i++) {
     await a.waitForSelector('.locked #crosshair');
-    await a.tap('#fire');
+    await shoot(a);
     if (i === 2) await snap(a, 'pistol');
     await hpIs(b, '#my-hp', 100 - i * 20);
     await a.waitForTimeout(350);
   }
+  await shoot(a);
   assert.equal(await text(a, '#result-text'), 'You win!');
   assert.equal(await text(b, '#result-text'), "You're out!");
   await snap(b, 'result');
@@ -154,7 +157,7 @@ async function flashTest() {
   await snap(b, 'flashbang-coming');
   await b.waitForSelector('#game.blind', { timeout: 5000 });
   await says(a, 'blinded');
-  await b.tap('#fire');
+  await shoot(b);
   await b.waitForTimeout(400);
   await snap(b, 'blinded');
   assert.equal(await text(b, '#ammo'), '30');
@@ -162,11 +165,11 @@ async function flashTest() {
 
   await b.waitForSelector('#game:not(.blind)', { timeout: 5000 });
   await b.waitForTimeout(1200);
-  await b.dispatchEvent('#fire', 'pointerdown');
+  await b.dispatchEvent('#game', 'pointerdown', { pointerId: 5 });
   await b.waitForTimeout(180);
   await snap(b, 'rifle');
   await b.waitForTimeout(350);
-  await b.dispatchEvent('#fire', 'pointerup');
+  await b.dispatchEvent('#game', 'pointerup', { pointerId: 5 });
   await b.waitForTimeout(200);
   const left = Number(await text(b, '#ammo'));
   assert.ok(left <= 28 && left >= 20, `rifle left ${left}`);
@@ -193,17 +196,32 @@ async function aloneTest() {
   await a.click('#aim');
   await a.waitForTimeout(700);
   await snap(a, 'scope');
-  await a.tap('#fire');
+  await shoot(a);
   await hpIs(a, '#friend-hp', 30);
   await a.click('#throw');
   await a.waitForSelector('#game.blind', { timeout: 5000 });
   assert.equal(await a.locator('#game.scoped').count(), 0);
   await a.waitForSelector('#game:not(.blind)', { timeout: 5000 });
   await a.waitForSelector('.locked #crosshair');
-  await a.tap('#fire');
-  await a.waitForSelector('#result:not([hidden])', { timeout: 5000 }).catch(async () => { await a.waitForTimeout(1500); await a.tap('#fire'); });
+  await shoot(a);
+  await a.waitForSelector('#result:not([hidden])', { timeout: 5000 }).catch(async () => { await a.waitForTimeout(1500); await shoot(a); });
   await a.waitForSelector('#result:not([hidden])');
   step('practice: scoped sniper, own flashbang, win');
+
+  await a.waitForTimeout(1000);
+  await a.click('#again');
+  await go(a);
+  await a.setViewportSize({ width: 390, height: 844 });
+  await a.waitForSelector('#turn', { state: 'visible' });
+  await shoot(a);
+  await a.waitForTimeout(200);
+  assert.equal(await text(a, '#ammo'), '5');
+  await snap(a, 'turn');
+  await a.setViewportSize({ width: 844, height: 390 });
+  await a.waitForSelector('#turn', { state: 'hidden' });
+  await shoot(a);
+  await ammoIs(a, 4);
+  step('upright phone is asked to turn, sideways plays');
 }
 
 async function noCameraTest() {
