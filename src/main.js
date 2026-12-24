@@ -1,11 +1,16 @@
-import { RULES, createMatch, startCountdown, fire, reload, advance, view } from './game.js';
-import { personInCrosshair } from './aim.js';
+import {
+  RULES, GUNS, isGun, other, createMatch, startCountdown, fire, reload, throwFlashbang, blind, advance, view,
+} from './game.js';
+import { targetInCrosshair, personOnScreen, remember } from './aim.js';
+import { createGunView, gunPictures } from './guns3d.js';
 import { hostRoom, joinRoom, cleanCode, CODE_LENGTH } from './net.js';
 import { loadDetector, startCamera, stopCamera, cameraIsLive, watchForPeople } from './detector.js';
 import { unlockSound, sounds } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
-const COOLDOWN_MS = 400;
+const ZOOM = 3;
+// Red and muzzle flashes stay under 3 a second, for people sensitive to flashing.
+const FLASH_GAP_MS = 400;
 const PROBLEMS = {
   'no-room': "Can't find that room. Check the code and try again.",
   full: 'That room already has two players.',
@@ -21,6 +26,13 @@ const PROBLEMS = {
 let session = null;
 let boxes = [];
 let lastShot = 0;
+let lastHurt = 0;
+let lastMuzzle = 0;
+let holding = null; // timer while FIRE is held down
+let scoped = false;
+let myGun = 'pistol';
+try { if (isGun(localStorage.gun)) myGun = localStorage.gun; } catch { /* private mode */ }
+let gunView = null;
 
 const show = (screen) => { document.body.dataset.screen = screen; };
 const flash = (el, frames, ms) => el.animate(frames, { duration: ms, easing: 'ease-out' });
@@ -30,24 +42,24 @@ const flash = (el, frames, ms) => el.animate(frames, { duration: ms, easing: 'ea
 async function begin(role, { practice = false, code = '' } = {}) {
   if (session) return;
   unlockSound();
-  const me = { role, practice, match: createMatch(), state: null, room: null, stops: [] };
+  const me = { role, practice, match: createMatch(), state: null, room: null, stops: [], friendGun: 'pistol', waitingFor: null };
   session = me;
   $('notice').hidden = true;
-  $('loading-text').textContent = 'Getting your camera and blaster ready. The first time can take a minute.';
+  $('loading-text').textContent = 'Getting your camera ready. The first time can take a minute.';
   show('loading');
   try {
     await startCamera($('camera'));
     if (session !== me) return dropCamera();
     await loadDetector();
     if (session !== me) return;
-    me.stops.push(watchForPeople($('camera'), (found) => { boxes = found; }));
+    me.stops.push(watchForPeople($('camera'), (found) => { boxes = remember(boxes, found, performance.now()); }));
     keepAwake();
 
     if (role === 'host') {
       const timer = setInterval(() => me.state?.phase !== 'over' && push(), 100);
       me.stops.push(() => clearInterval(timer));
     }
-    if (practice) return startMatch();
+    if (practice) return openLobby('');
 
     $('loading-text').textContent = 'Connecting…';
     const room = role === 'host'
@@ -67,6 +79,9 @@ function dropCamera() { if (!session) stopCamera($('camera')); }
 function leave(why = '') {
   const old = session;
   session = null;
+  releaseTrigger();
+  setScope(false);
+  $('game').classList.remove('blind');
   old?.stops.forEach((stop) => stop());
   old?.room?.close();
   dropCamera();
@@ -79,11 +94,17 @@ function leave(why = '') {
 }
 
 function openLobby(code) {
-  const host = session.role === 'host';
+  const { role, practice } = session;
+  const host = role === 'host';
+  releaseTrigger();
+  $('room').hidden = practice;
   $('room-code').textContent = code;
-  $('share').hidden = $('start').hidden = !host;
-  $('start').disabled = true;
-  $('lobby-text').textContent = host ? 'Waiting for your friend…' : "You're in! Waiting for your friend to start.";
+  $('share').hidden = !host || practice;
+  $('start').hidden = !host;
+  $('start').disabled = !practice;
+  $('lobby-text').textContent = practice ? 'Practice: aim at a person who said yes.'
+    : host ? 'Waiting for your friend…' : "You're in! Waiting for your friend to start.";
+  if (!host) session.room.send({ t: 'gun', gun: myGun });
   show('lobby');
 }
 
@@ -99,30 +120,61 @@ function friendLeft() {
   if (!session) return;
   session.match = createMatch();
   session.state = null;
+  session.waitingFor = null;
   openLobby(session.room.code);
   $('lobby-text').textContent = 'Your friend left. They can join again with this code.';
 }
 
 function hostHears(msg) {
   if (!session) return;
-  if (msg.t === 'fire') hostFire('guest', msg.hit === true);
+  if (msg.t === 'gun' && isGun(msg.gun)) session.friendGun = msg.gun;
+  if (msg.t === 'fire') hostFire('guest', { hit: msg.hit === true, size: Number(msg.size) || 0, scoped: msg.scoped === true });
+  if (msg.t === 'throw') hostThrow('guest', msg.onTarget === true);
+  if (msg.t === 'saw' && session.waitingFor === 'guest') finishFlashbang('guest', msg.saw === true);
   if (msg.t === 'reload' && reload(session.match, 'guest', performance.now())) push();
   if (msg.t === 'again' && session.match.phase === 'over') startMatch();
 }
 
 function startMatch() {
-  if (startCountdown(session.match, performance.now())) push();
+  if (startCountdown(session.match, performance.now(), { host: myGun, guest: session.friendGun })) push();
 }
 
-function hostFire(who, onTarget) {
-  const result = fire(session.match, who, onTarget, performance.now());
+function hostFire(who, shot) {
+  const result = fire(session.match, who, shot, performance.now());
   if (result !== 'ignored') push(result === 'hit' ? who : null);
+}
+
+/* A flashbang compares both screens: the thrower had a person on theirs, and when it
+   pops the other phone says whether a person is on its own. */
+function hostThrow(who, onTarget) {
+  if (!throwFlashbang(session.match, who, onTarget, performance.now())) return;
+  push();
+  tellBoth({ t: 'thrown', by: who, onTarget });
+}
+
+function popFlashbang({ by, onTarget }) {
+  // Practising alone, it can blind you, so you can try looking away.
+  const victim = session.practice ? by : other(by);
+  session.waitingFor = onTarget ? victim : null;
+  tellBoth({ t: 'pop', victim, onTarget });
+}
+
+function finishFlashbang(victim, saw) {
+  session.waitingFor = null;
+  if (saw && blind(session.match, victim, performance.now())) push();
+  tellBoth({ t: 'flashed', victim, saw });
+}
+
+function tellBoth(msg) {
+  session.room?.send(msg);
+  hear(msg);
 }
 
 // Moves the timers on and, if anything changed, tells both phones.
 function push(shooter = null) {
   const now = performance.now();
-  advance(session.match, now);
+  const pops = advance(session.match, now);
+  pops.forEach(popFlashbang);
   if (session.match.phase === 'lobby') return;
   const state = view(session.match, now);
   if (!shooter && JSON.stringify(state) === JSON.stringify(session.state)) return;
@@ -134,27 +186,102 @@ function push(shooter = null) {
 
 function guestHears(msg) {
   if (msg.t === 'state') update(msg.state, msg.shooter);
+  else if (session.state) hear(msg);
+}
+
+/* ---------- flashbangs, on both phones ---------- */
+
+function screenShape() {
+  const video = $('camera');
+  return { videoAspect: video.videoWidth / video.videoHeight || 1, screenAspect: innerWidth / innerHeight, zoom: scoped ? ZOOM : 1 };
+}
+const personSeen = () => personOnScreen(boxes, performance.now(), screenShape());
+
+function hear(msg) {
+  const { role, practice } = session;
+  if (msg.t === 'thrown') {
+    sounds.thrown();
+    if (msg.by === role) flyCan(false, practice ? null : personSeen());
+    if (msg.by !== role || practice) {
+      const thrower = personSeen();
+      if (thrower && msg.onTarget) flyCan(true, thrower);
+      say('Flashbang! Look away!', RULES.fuseMs);
+    }
+  } else if (msg.t === 'pop') {
+    sounds.bang();
+    if (!msg.onTarget) {
+      if (msg.victim !== role || practice) say('Missed. Get them on your screen first.', 1500);
+    } else if (msg.victim === role) {
+      const saw = Boolean(personSeen());
+      send({ t: 'saw', saw }, () => finishFlashbang('host', saw));
+    }
+  } else if (msg.t === 'flashed') {
+    if (msg.victim === role) say(msg.saw ? '' : 'You looked away in time!', 1200);
+    else say(msg.saw ? "They're blinded!" : 'They looked away!', 1500);
+  }
+}
+
+// Draws the can flying towards you from the thrower, or away from you.
+function flyCan(incoming, person) {
+  const spot = (x, y, size, turn) => `translate(${x * innerWidth - 20}px, ${y * innerHeight - 40}px) rotate(${turn}deg) scale(${size})`;
+  const far = person ? spot(person.x + person.w / 2, person.y + person.h * 0.4, 0.25, 0) : spot(0.5, 0.45, 0.25, 0);
+  const near = incoming ? spot(0.5, 0.6, 2.6, 900) : spot(0.2, 1.05, 2.6, 900);
+  const path = [{ transform: far, opacity: 1 }, { transform: near, opacity: 1 }];
+  $('can').animate(incoming ? path : path.reverse(), {
+    duration: incoming ? RULES.fuseMs : 700, easing: incoming ? 'ease-in' : 'ease-out',
+  });
 }
 
 /* ---------- playing ---------- */
 
 const send = (msg, asHost) => (session.role === 'host' ? asHost() : session.room.send(msg));
 
-function pullTrigger() {
+function pressTrigger() {
+  if (holding) return;
+  pullTrigger(true);
+  if (GUNS[session?.state?.players[session.role].gun]?.auto) holding = setInterval(pullTrigger, 20);
+}
+
+function releaseTrigger() {
+  clearInterval(holding);
+  holding = null;
+}
+
+function pullTrigger(first = false) {
   const mine = session?.state?.players[session.role];
   const now = performance.now();
-  if (session?.state?.phase !== 'playing' || now - lastShot < COOLDOWN_MS) return;
-  if (mine.reloading || mine.ammo === 0) return sounds.empty();
+  if (session?.state?.phase !== 'playing' || mine.blind) return;
+  if (now - lastShot < GUNS[mine.gun].gapMs) return;
+  if (mine.reloading || mine.ammo === 0) {
+    if (first === true) sounds.empty();
+    return;
+  }
   lastShot = now;
-  const hit = personInCrosshair(boxes, now);
-  sounds.shot();
-  flash($('lasers'), [{ opacity: 1 }, { opacity: 0 }], 180);
-  send({ t: 'fire', hit }, () => hostFire('host', hit));
+  const target = targetInCrosshair(boxes, now);
+  const shot = { hit: Boolean(target), size: target?.h ?? 0, scoped };
+  sounds.shot(mine.gun);
+  const muzzle = now - lastMuzzle > FLASH_GAP_MS;
+  if (muzzle) lastMuzzle = now;
+  gunView.shoot(muzzle);
+  send({ t: 'fire', ...shot }, () => hostFire('host', shot));
 }
 
 function pressReload() {
   if (session?.state?.phase !== 'playing') return;
   send({ t: 'reload' }, () => reload(session.match, 'host', performance.now()) && push());
+}
+
+function pressThrow() {
+  if (session?.state?.phase !== 'playing') return;
+  const onTarget = Boolean(personSeen());
+  send({ t: 'throw', onTarget }, () => hostThrow('host', onTarget));
+}
+
+function setScope(on) {
+  scoped = on;
+  $('game').classList.toggle('scoped', on);
+  $('aim').setAttribute('aria-pressed', on);
+  $('camera').style.transform = on ? `scale(${ZOOM})` : '';
 }
 
 // Draws the newest state and plays whatever just happened.
@@ -169,10 +296,22 @@ function update(state, shooter) {
   $('friend-name').textContent = practice ? 'Target' : 'Friend';
   drawHealth($('friend-hp'), theirs.hp);
   drawHealth($('my-hp'), mine.hp);
+  const gun = GUNS[mine.gun];
+  const wasReloading = before?.players[role].reloading;
+  const live = state.phase === 'playing' && !mine.blind;
+  gunView.setGun(mine.gun);
+  $('game').classList.toggle('has-scope', Boolean(gun.scope));
+  $('aim').hidden = !gun.scope;
+  if (scoped && (!gun.scope || mine.reloading || mine.blind || state.phase !== 'playing')) setScope(false);
   $('ammo').textContent = mine.ammo;
-  $('reload-text').textContent = mine.reloading ? 'Loading' : 'Reload';
-  $('reload').classList.toggle('empty', mine.ammo === 0);
-  $('fire').classList.toggle('off', state.phase !== 'playing' || mine.reloading || mine.ammo === 0);
+  $('ammo').classList.toggle('empty', mine.ammo === 0);
+  $('ammo-max').textContent = gun.ammo;
+  $('reload').textContent = mine.reloading ? 'Loading…' : 'Reload';
+  $('flash-count').textContent = mine.flashbangs;
+  $('throw').classList.toggle('off', !live || mine.flashbangs === 0);
+  $('fire').classList.toggle('off', !live || mine.reloading || mine.ammo === 0);
+  $('game').classList.toggle('blind', mine.blind);
+  if (mine.blind && !before?.players[role].blind) sounds.ringing();
 
   const counting = state.phase === 'countdown';
   $('message').classList.toggle('count', counting);
@@ -183,41 +322,73 @@ function update(state, shooter) {
     say('GO!');
     sounds.go();
   }
-  if (mine.reloading && !before?.players[role].reloading) sounds.reload();
+  if (mine.reloading && !wasReloading) { sounds.reload(gun.reloadMs); gunView.reload(gun.reloadMs); }
 
   if (shooter === role) {
     sounds.hit();
-    say('Hit!');
-    flash($('crosshair'), [{ transform: 'scale(1.6)' }, { transform: 'scale(1)' }], 250);
+    flash($('hitmark'), [{ opacity: 1 }, { opacity: 0 }], 260);
   } else if (shooter) {
     sounds.hurt();
-    flash($('hurt'), [{ opacity: 0.7 }, { opacity: 0 }], 600);
+    if (performance.now() - lastHurt > FLASH_GAP_MS) {
+      lastHurt = performance.now();
+      flash($('hurt'), [{ opacity: 1 }, { opacity: 0 }], 600);
+    }
   }
 
   const over = state.phase === 'over';
   $('result').hidden = !over;
   if (over && before?.phase !== 'over') {
+    releaseTrigger();
     const won = state.winner === role;
     $('result-text').textContent = won ? 'You win!' : "You're out!";
     (won ? sounds.win : sounds.lose)();
   }
 }
 
-function say(text) {
+let sayTimer = 0;
+function say(text, ms = 600) {
+  clearTimeout(sayTimer);
   $('message').textContent = text;
-  setTimeout(() => { if ($('message').textContent === text) $('message').textContent = ''; }, 600);
+  sayTimer = setTimeout(() => { if (session?.state?.phase !== 'countdown') $('message').textContent = ''; }, ms);
 }
 
 function drawHealth(el, hp) {
-  if (el.children.length !== RULES.hp) el.replaceChildren(...Array.from({ length: RULES.hp }, () => document.createElement('i')));
-  [...el.children].forEach((pip, i) => pip.classList.toggle('on', i < hp));
-  el.classList.toggle('low', hp <= 2);
-  el.setAttribute('aria-label', `${hp} of ${RULES.hp} health`);
+  el.firstElementChild.style.width = `${hp}%`;
+  el.classList.toggle('low', hp <= 35);
+  el.setAttribute('aria-valuenow', hp);
 }
 
 setInterval(() => {
-  if (session?.state) $('crosshair').classList.toggle('locked', personInCrosshair(boxes, performance.now()));
+  if (session?.state) $('game').classList.toggle('locked', Boolean(targetInCrosshair(boxes, performance.now())));
 }, 60);
+
+/* ---------- picking a gun ---------- */
+
+function pickGun(id) {
+  myGun = id;
+  try { localStorage.gun = id; } catch { /* private mode */ }
+  document.querySelectorAll('.guns button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.gun === id));
+  if (session?.role === 'guest') session.room?.send({ t: 'gun', gun: id });
+}
+
+function setUpGuns() {
+  const pictures = gunPictures();
+  for (const list of document.querySelectorAll('.guns')) {
+    for (const [id, gun] of Object.entries(GUNS)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.gun = id;
+      const img = Object.assign(new Image(), { src: pictures[id], alt: '' });
+      const name = Object.assign(document.createElement('span'), { textContent: gun.name });
+      const note = Object.assign(document.createElement('small'), { textContent: gun.note });
+      button.append(img, name, note);
+      button.addEventListener('click', () => pickGun(id));
+      list.append(button);
+    }
+  }
+  gunView = createGunView($('gun'));
+  pickGun(myGun);
+}
 
 /* ---------- keeping the phone ready ---------- */
 
@@ -259,14 +430,19 @@ $('start').addEventListener('click', () => { unlockSound(); startMatch(); });
 $('share').addEventListener('click', async () => {
   const url = new URL(`?room=${session.room.code}`, location.href).href;
   try {
-    if (navigator.share) await navigator.share({ title: 'Zap Squad', text: 'Play laser tag with me!', url });
+    if (navigator.share) await navigator.share({ title: 'Zap Squad', text: 'Play Zap Squad with me!', url });
     else { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copied!'; }
   } catch { /* they closed the share sheet */ }
 });
-$('fire').addEventListener('pointerdown', () => { unlockSound(); pullTrigger(); });
-$('fire').addEventListener('click', (e) => { if (e.detail === 0) pullTrigger(); }); // keyboard
+$('fire').addEventListener('pointerdown', () => { unlockSound(); pressTrigger(); });
+for (const end of ['pointerup', 'pointercancel', 'blur']) addEventListener(end, releaseTrigger);
+$('fire').addEventListener('click', (e) => { if (e.detail === 0) pullTrigger(true); }); // keyboard
+$('fire').addEventListener('contextmenu', (e) => e.preventDefault());
+$('throw').addEventListener('click', pressThrow);
+$('aim').addEventListener('click', () => { if (session?.state?.phase === 'playing' && !session.state.players[session.role].reloading) setScope(!scoped); });
 $('reload').addEventListener('click', pressReload);
 $('again').addEventListener('click', () => { if (session) send({ t: 'again' }, startMatch); });
 document.querySelectorAll('[data-leave]').forEach((b) => b.addEventListener('click', () => leave()));
 
 $('code').value = cleanCode(new URLSearchParams(location.search).get('room') ?? '');
+setUpGuns();
